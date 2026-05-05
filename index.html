@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rogue Shooter Arena</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      user-select: none;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: radial-gradient(circle at top, #1e293b, #020617 55%, #000 100%);
+      color: white;
+      overflow: hidden;
+    }
+
+    .game-shell {
+      position: relative;
+      width: 1000px;
+      height: 680px;
+      max-width: 97vw;
+      max-height: 94vh;
+      overflow: hidden;
+      border: 3px solid #22c55e;
+      border-radius: 20px;
+      background: #020617;
+      box-shadow: 0 0 45px rgba(34, 197, 94, 0.42), inset 0 0 35px rgba(34, 197, 94, 0.12);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+      background: #020617;
+    }
+
+    .hud {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 18px;
+      z-index: 3;
+      pointer-events: none;
+      color: #dcfce7;
+      font-weight: 700;
+      text-shadow: 0 0 10px #22c55e;
+    }
+
+    .hud-left,
+    .hud-right {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 36px;
+      z-index: 10;
+      background: rgba(2, 6, 23, 0.9);
+      backdrop-filter: blur(7px);
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    h1 {
+      font-size: clamp(2.5rem, 6vw, 5.3rem);
+      color: #86efac;
+      letter-spacing: 5px;
+      text-shadow: 0 0 14px #22c55e, 0 0 35px #16a34a;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      font-size: clamp(2.1rem, 5vw, 4rem);
+      color: #fb7185;
+      text-shadow: 0 0 14px #ef4444;
+      margin-bottom: 12px;
+    }
+
+    p {
+      max-width: 720px;
+      color: #cbd5e1;
+      font-size: 1.05rem;
+      line-height: 1.65;
+      margin-bottom: 18px;
+    }
+
+    .controls {
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(134, 239, 172, 0.35);
+      border-radius: 16px;
+      padding: 14px 18px;
+      color: #dcfce7;
+      margin-bottom: 24px;
+      line-height: 1.7;
+    }
+
+    button {
+      border: 0;
+      outline: 0;
+      padding: 15px 30px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #22c55e, #0ea5e9);
+      color: white;
+      font-size: 1rem;
+      font-weight: 800;
+      letter-spacing: 1px;
+      cursor: pointer;
+      box-shadow: 0 0 24px rgba(34, 197, 94, 0.55);
+      transition: transform .15s ease, box-shadow .15s ease;
+    }
+
+    button:hover {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 0 35px rgba(34, 197, 94, 0.85);
+    }
+
+    .tip {
+      font-size: .95rem;
+      color: #94a3b8;
+      margin-top: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="game-shell">
+    <canvas id="canvas"></canvas>
+
+    <div class="hud">
+      <div class="hud-left">
+        <span id="healthText">Vida: 100</span>
+        <span id="weaponText">Arma: Pistola</span>
+        <span id="ammoText">Munición: ∞</span>
+      </div>
+      <div class="hud-right">
+        <span id="waveText">Oleada: 1</span>
+        <span id="killsText">Bajas: 0</span>
+        <span id="scoreText">Puntos: 0</span>
+      </div>
+    </div>
+
+    <div id="startScreen" class="screen">
+      <h1>ROGUE ARENA</h1>
+      <p>
+        Sobrevive a oleadas de enemigos. Cada ronda aparecen más enemigos y con más vida. Algunos pueden soltar armas, corazones o mejoras temporales.
+      </p>
+      <div class="controls">
+        <strong>WASD</strong> para moverte<br>
+        <strong>Mouse</strong> para apuntar<br>
+        <strong>Clic izquierdo</strong> para disparar<br>
+        <strong>R</strong> para recargar armas con munición limitada<br>
+        <strong>P</strong> para pausar
+      </div>
+      <button id="startButton">INICIAR PARTIDA</button>
+      <div class="tip">Consejo: mantén distancia, esquiva en diagonal y recoge drops rápido.</div>
+    </div>
+
+    <div id="gameOverScreen" class="screen hidden">
+      <h2>GAME OVER</h2>
+      <p id="finalText">Llegaste a la oleada 1 con 0 puntos.</p>
+      <button id="restartButton">REINTENTAR</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    const startScreen = document.getElementById("startScreen");
+    const gameOverScreen = document.getElementById("gameOverScreen");
+    const startButton = document.getElementById("startButton");
+    const restartButton = document.getElementById("restartButton");
+    const finalText = document.getElementById("finalText");
+
+    const healthText = document.getElementById("healthText");
+    const weaponText = document.getElementById("weaponText");
+    const ammoText = document.getElementById("ammoText");
+    const waveText = document.getElementById("waveText");
+    const killsText = document.getElementById("killsText");
+    const scoreText = document.getElementById("scoreText");
+
+    let W = 1000;
+    let H = 680;
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      W = Math.floor(rect.width);
+      H = Math.floor(rect.height);
+      canvas.width = W * devicePixelRatio;
+      canvas.height = H * devicePixelRatio;
+      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    }
+
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    const keys = {};
+    const mouse = {
+      x: W / 2,
+      y: H / 2,
+      down: false
+    };
+
+    let gameState = "start";
+    let lastTime = 0;
+    let wave = 1;
+    let kills = 0;
+    let score = 0;
+    let screenShake = 0;
+    let waveMessageTimer = 0;
+    let slowMoTimer = 0;
+
+    let bullets = [];
+    let enemies = [];
+    let particles = [];
+    let drops = [];
+    let floatingTexts = [];
+
+    const weapons = {
+      pistol: {
+        name: "Pistola",
+        fireRate: 0.23,
+        damage: 18,
+        bulletSpeed: 650,
+        bulletSize: 5,
+        spread: 0.03,
+        pellets: 1,
+        maxAmmo: Infinity,
+        reloadTime: 0,
+        color: "#93c5fd"
+      },
+      shotgun: {
+        name: "Escopeta",
+        fireRate: 0.75,
+        damage: 14,
+        bulletSpeed: 560,
+        bulletSize: 5,
+        spread: 0.34,
+        pellets: 7,
+        maxAmmo: 24,
+        reloadTime: 1.35,
+        color: "#fbbf24"
+      },
+      smg: {
+        name: "Subfusil",
+        fireRate: 0.08,
+        damage: 8,
+        bulletSpeed: 690,
+        bulletSize: 4,
+        spread: 0.13,
+        pellets: 1,
+        maxAmmo: 80,
+        reloadTime: 1.05,
+        color: "#a78bfa"
+      },
+      rifle: {
+        name: "Rifle",
+        fireRate: 0.16,
+        damage: 28,
+        bulletSpeed: 850,
+        bulletSize: 5,
+        spread: 0.015,
+        pellets: 1,
+        maxAmmo: 42,
+        reloadTime: 1.25,
+        color: "#67e8f9"
+      }
+    };
+
+    const player = {
+      x: W / 2,
+      y: H / 2,
+      r: 18,
+      speed: 245,
+      hp: 100,
+      maxHp: 100,
+      invincible: 0,
+      fireCooldown: 0,
+      weaponKey: "pistol",
+      ammo: Infinity,
+      reloading: false,
+      reloadTimer: 0,
+      dashTimer: 0
+    };
+
+    function rand(min, max) {
+      return Math.random() * (max - min) + min;
+    }
+
+    function dist(a, b, c, d) {
+      return Math.hypot(a - c, b - d);
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function resetGame() {
+      resizeCanvas();
+      wave = 1;
+      kills = 0;
+      score = 0;
+      screenShake = 0;
+      waveMessageTimer = 2;
+      slowMoTimer = 0;
+
+      bullets = [];
+      enemies = [];
+      particles = [];
+      drops = [];
+      floatingTexts = [];
+
+      player.x = W / 2;
+      player.y = H / 2;
+      player.hp = player.maxHp;
+      player.invincible = 1.2;
+      player.fireCooldown = 0;
+      player.weaponKey = "pistol";
+      player.ammo = Infinity;
+      player.reloading = false;
+      player.reloadTimer = 0;
+
+      spawnWave();
+      updateHud();
+    }
+
+    function startGame() {
+      resetGame();
+      startScreen.classList.add("hidden");
+      gameOverScreen.classList.add("hidden");
+      gameState = "playing";
+      lastTime = performance.now();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+      gameState = "gameover";
+      finalText.textContent = `Llegaste a la oleada ${wave} con ${score} puntos y ${kills} bajas.`;
+      gameOverScreen.classList.remove("hidden");
+    }
+
+    function spawnWave() {
+      const amount = 6 + wave * 3;
+      const bigAmount = Math.floor(wave / 3);
+      const runnerAmount = Math.floor(wave / 2);
+      const shooterAmount = Math.floor(wave / 4);
+
+      for (let i = 0; i < amount; i++) spawnEnemy("normal");
+      for (let i = 0; i < bigAmount; i++) spawnEnemy("tank");
+      for (let i = 0; i < runnerAmount; i++) spawnEnemy("runner");
+      for (let i = 0; i < shooterAmount; i++) spawnEnemy("shooter");
+
+      floatingTexts.push({
+        x: W / 2,
+        y: 95,
+        text: `OLEADA ${wave}`,
+        life: 2,
+        size: 34,
+        color: "#86efac"
+      });
+    }
+
+    function spawnEnemy(type) {
+      const side = Math.floor(rand(0, 4));
+      let x, y;
+
+      if (side === 0) { x = rand(0, W); y = -40; }
+      if (side === 1) { x = W + 40; y = rand(0, H); }
+      if (side === 2) { x = rand(0, W); y = H + 40; }
+      if (side === 3) { x = -40; y = rand(0, H); }
+
+      const baseHp = 26 + wave * 5;
+
+      const stats = {
+        normal: { r: 17, hp: baseHp, speed: 88 + wave * 3, damage: 11, color: "#ef4444", points: 20 },
+        runner: { r: 13, hp: baseHp * 0.7, speed: 145 + wave * 5, damage: 8, color: "#fb7185", points: 25 },
+        tank: { r: 29, hp: baseHp * 2.7, speed: 54 + wave * 2, damage: 19, color: "#f97316", points: 60 },
+        shooter: { r: 18, hp: baseHp * 1.15, speed: 72 + wave * 2, damage: 9, color: "#c084fc", points: 45 }
+      }[type];
+
+      enemies.push({
+        type,
+        x,
+        y,
+        r: stats.r,
+        hp: stats.hp,
+        maxHp: stats.hp,
+        speed: stats.speed,
+        damage: stats.damage,
+        color: stats.color,
+        points: stats.points,
+        attackCooldown: rand(0.3, 1.2),
+        shootCooldown: rand(1.4, 2.6),
+        wobble: rand(0, Math.PI * 2)
+      });
+    }
+
+    function updateHud() {
+      healthText.textContent = `Vida: ${Math.ceil(player.hp)}/${player.maxHp}`;
+      weaponText.textContent = `Arma: ${weapons[player.weaponKey].name}`;
+      waveText.textContent = `Oleada: ${wave}`;
+      killsText.textContent = `Bajas: ${kills}`;
+      scoreText.textContent = `Puntos: ${score}`;
+
+      if (player.reloading) {
+        ammoText.textContent = "Recargando...";
+      } else if (player.ammo === Infinity) {
+        ammoText.textContent = "Munición: ∞";
+      } else {
+        ammoText.textContent = `Munición: ${player.ammo}/${weapons[player.weaponKey].maxAmmo}`;
+      }
+    }
+
+    function update(dt) {
+      if (gameState !== "playing") return;
+
+      const realDt = dt;
+      if (slowMoTimer > 0) {
+        dt *= 0.55;
+        slowMoTimer -= realDt;
+      }
+
+      player.fireCooldown -= dt;
+      player.invincible -= dt;
+      screenShake = Math.max(0, screenShake - realDt * 18);
+      waveMessageTimer -= realDt;
+
+      updatePlayer(dt);
+      updateReload(dt);
+      updateBullets(dt);
+      updateEnemies(dt);
+      updateDrops(dt);
+      updateParticles(realDt);
+      updateFloatingTexts(realDt);
+      checkCollisions();
+
+      if (enemies.length === 0) {
+        wave++;
+        player.hp = Math.min(player.maxHp, player.hp + 18);
+        waveMessageTimer = 2;
+        spawnWave();
+      }
+
+      updateHud();
+    }
+
+    function updatePlayer(dt) {
+      let mx = 0;
+      let my = 0;
+
+      if (keys["KeyW"]) my -= 1;
+      if (keys["KeyS"]) my += 1;
+      if (keys["KeyA"]) mx -= 1;
+      if (keys["KeyD"]) mx += 1;
+
+      const len = Math.hypot(mx, my) || 1;
+      mx /= len;
+      my /= len;
+
+      player.x += mx * player.speed * dt;
+      player.y += my * player.speed * dt;
+
+      player.x = clamp(player.x, player.r + 8, W - player.r - 8);
+      player.y = clamp(player.y, player.r + 54, H - player.r - 8);
+
+      if (mouse.down) shoot();
+    }
+
+    function updateReload(dt) {
+      if (!player.reloading) return;
+
+      player.reloadTimer -= dt;
+      if (player.reloadTimer <= 0) {
+        player.reloading = false;
+        player.ammo = weapons[player.weaponKey].maxAmmo;
+        floatingTexts.push({ x: player.x, y: player.y - 35, text: "Recargada", life: 0.8, size: 17, color: "#bfdbfe" });
+      }
+    }
+
+    function reloadWeapon() {
+      const weapon = weapons[player.weaponKey];
+      if (weapon.maxAmmo === Infinity) return;
+      if (player.reloading) return;
+      if (player.ammo === weapon.maxAmmo) return;
+
+      player.reloading = true;
+      player.reloadTimer = weapon.reloadTime;
+    }
+
+    function shoot() {
+      const weapon = weapons[player.weaponKey];
+      if (player.fireCooldown > 0 || player.reloading) return;
+      if (player.ammo !== Infinity && player.ammo <= 0) {
+        reloadWeapon();
+        return;
+      }
+
+      const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+
+      for (let i = 0; i < weapon.pellets; i++) {
+        const spreadOffset = weapon.pellets === 1 ? rand(-weapon.spread, weapon.spread) : rand(-weapon.spread, weapon.spread);
+        const finalAngle = angle + spreadOffset;
+        bullets.push({
+          x: player.x + Math.cos(finalAngle) * 24,
+          y: player.y + Math.sin(finalAngle) * 24,
+          vx: Math.cos(finalAngle) * weapon.bulletSpeed,
+          vy: Math.sin(finalAngle) * weapon.bulletSpeed,
+          r: weapon.bulletSize,
+          damage: weapon.damage,
+          life: 1.15,
+          color: weapon.color,
+          fromEnemy: false
+        });
+      }
+
+      if (player.ammo !== Infinity) player.ammo--;
+      player.fireCooldown = weapon.fireRate;
+      screenShake = Math.max(screenShake, weapon.pellets > 1 ? 5 : 2);
+      createParticles(player.x + Math.cos(angle) * 26, player.y + Math.sin(angle) * 26, 8, weapon.color, 90);
+    }
+
+    function enemyShoot(enemy) {
+      const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+      bullets.push({
+        x: enemy.x + Math.cos(angle) * enemy.r,
+        y: enemy.y + Math.sin(angle) * enemy.r,
+        vx: Math.cos(angle) * 310,
+        vy: Math.sin(angle) * 310,
+        r: 5,
+        damage: 10 + wave,
+        life: 2.4,
+        color: "#c084fc",
+        fromEnemy: true
+      });
+      createParticles(enemy.x, enemy.y, 5, "#c084fc", 70);
+    }
+
+    function updateBullets(dt) {
+      bullets.forEach(b => {
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt;
+      });
+
+      bullets = bullets.filter(b => b.life > 0 && b.x > -50 && b.x < W + 50 && b.y > -50 && b.y < H + 50);
+    }
+
+    function updateEnemies(dt) {
+      enemies.forEach(enemy => {
+        enemy.wobble += dt * 5;
+        enemy.attackCooldown -= dt;
+        enemy.shootCooldown -= dt;
+
+        const dx = player.x - enemy.x;
+        const dy = player.y - enemy.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        const nx = dx / distance;
+        const ny = dy / distance;
+
+        if (enemy.type === "shooter" && distance < 430) {
+          enemy.x -= nx * enemy.speed * 0.25 * dt;
+          enemy.y -= ny * enemy.speed * 0.25 * dt;
+          if (enemy.shootCooldown <= 0) {
+            enemyShoot(enemy);
+            enemy.shootCooldown = Math.max(0.85, 2.2 - wave * 0.05);
+          }
+        } else {
+          enemy.x += nx * enemy.speed * dt;
+          enemy.y += ny * enemy.speed * dt;
+        }
+
+        enemy.x += Math.sin(enemy.wobble) * 10 * dt;
+        enemy.y += Math.cos(enemy.wobble) * 10 * dt;
+
+        if (distance < player.r + enemy.r && enemy.attackCooldown <= 0) {
+          damagePlayer(enemy.damage);
+          enemy.attackCooldown = 0.75;
+        }
+      });
+
+      separateEnemies();
+    }
+
+    function separateEnemies() {
+      for (let i = 0; i < enemies.length; i++) {
+        for (let j = i + 1; j < enemies.length; j++) {
+          const a = enemies[i];
+          const b = enemies[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const minD = a.r + b.r + 3;
+
+          if (d < minD) {
+            const overlap = (minD - d) / 2;
+            const nx = dx / d;
+            const ny = dy / d;
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+          }
+        }
+      }
+    }
+
+    function updateDrops(dt) {
+      drops.forEach(drop => {
+        drop.y += Math.sin(performance.now() / 250 + drop.phase) * 8 * dt;
+        drop.life -= dt;
+        drop.pulse += dt * 5;
+      });
+
+      drops = drops.filter(drop => drop.life > 0);
+    }
+
+    function updateParticles(dt) {
+      particles.forEach(p => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= 0.96;
+        p.vy *= 0.96;
+        p.life -= dt;
+      });
+      particles = particles.filter(p => p.life > 0);
+    }
+
+    function updateFloatingTexts(dt) {
+      floatingTexts.forEach(t => {
+        t.y -= 24 * dt;
+        t.life -= dt;
+      });
+      floatingTexts = floatingTexts.filter(t => t.life > 0);
+    }
+
+    function checkCollisions() {
+      for (let bi = bullets.length - 1; bi >= 0; bi--) {
+        const b = bullets[bi];
+
+        if (b.fromEnemy) {
+          if (dist(b.x, b.y, player.x, player.y) < b.r + player.r) {
+            bullets.splice(bi, 1);
+            damagePlayer(b.damage);
+          }
+          continue;
+        }
+
+        for (let ei = enemies.length - 1; ei >= 0; ei--) {
+          const e = enemies[ei];
+          if (dist(b.x, b.y, e.x, e.y) < b.r + e.r) {
+            bullets.splice(bi, 1);
+            e.hp -= b.damage;
+            createParticles(b.x, b.y, 8, b.color, 120);
+
+            if (e.hp <= 0) {
+              killEnemy(e, ei);
+            }
+            break;
+          }
+        }
+      }
+
+      for (let di = drops.length - 1; di >= 0; di--) {
+        const d = drops[di];
+        if (dist(player.x, player.y, d.x, d.y) < player.r + d.r) {
+          collectDrop(d);
+          drops.splice(di, 1);
+        }
+      }
+    }
+
+    function killEnemy(enemy, index) {
+      enemies.splice(index, 1);
+      kills++;
+      score += enemy.points;
+      screenShake = Math.max(screenShake, enemy.type === "tank" ? 9 : 4);
+      slowMoTimer = 0.04;
+
+      createParticles(enemy.x, enemy.y, enemy.type === "tank" ? 36 : 22, enemy.color, enemy.type === "tank" ? 260 : 190);
+      floatingTexts.push({
+        x: enemy.x,
+        y: enemy.y - enemy.r,
+        text: `+${enemy.points}`,
+        life: 0.8,
+        size: 16,
+        color: "#bbf7d0"
+      });
+
+      maybeDrop(enemy.x, enemy.y);
+    }
+
+    function maybeDrop(x, y) {
+      const roll = Math.random();
+      let drop = null;
+
+      if (roll < 0.10) {
+        drop = { type: "heart", label: "+Vida", color: "#fb7185" };
+      } else if (roll < 0.17) {
+        drop = { type: "weapon", weapon: randomWeapon(), label: "Arma", color: "#facc15" };
+      } else if (roll < 0.22) {
+        drop = { type: "maxhp", label: "+Max", color: "#22c55e" };
+      }
+
+      if (!drop) return;
+
+      drops.push({
+        ...drop,
+        x,
+        y,
+        r: 15,
+        life: 12,
+        pulse: 0,
+        phase: rand(0, Math.PI * 2)
+      });
+    }
+
+    function randomWeapon() {
+      const list = ["shotgun", "smg", "rifle"];
+      return list[Math.floor(rand(0, list.length))];
+    }
+
+    function collectDrop(drop) {
+      if (drop.type === "heart") {
+        player.hp = Math.min(player.maxHp, player.hp + 28);
+        floatingTexts.push({ x: player.x, y: player.y - 35, text: "+Vida", life: 1, size: 18, color: "#fb7185" });
+      }
+
+      if (drop.type === "maxhp") {
+        player.maxHp += 10;
+        player.hp = Math.min(player.maxHp, player.hp + 20);
+        floatingTexts.push({ x: player.x, y: player.y - 35, text: "+Vida máxima", life: 1.1, size: 18, color: "#86efac" });
+      }
+
+      if (drop.type === "weapon") {
+        player.weaponKey = drop.weapon;
+        player.ammo = weapons[drop.weapon].maxAmmo;
+        player.reloading = false;
+        floatingTexts.push({ x: player.x, y: player.y - 35, text: weapons[drop.weapon].name, life: 1.2, size: 18, color: weapons[drop.weapon].color });
+      }
+
+      createParticles(drop.x, drop.y, 26, drop.color, 180);
+    }
+
+    function damagePlayer(amount) {
+      if (player.invincible > 0) return;
+
+      player.hp -= amount;
+      player.invincible = 0.38;
+      screenShake = Math.max(screenShake, 8);
+      createParticles(player.x, player.y, 18, "#fb7185", 190);
+
+      floatingTexts.push({
+        x: player.x,
+        y: player.y - 34,
+        text: `-${Math.ceil(amount)}`,
+        life: 0.75,
+        size: 17,
+        color: "#fecdd3"
+      });
+
+      if (player.hp <= 0) {
+        player.hp = 0;
+        endGame();
+      }
+    }
+
+    function createParticles(x, y, count, color, power) {
+      for (let i = 0; i < count; i++) {
+        const a = rand(0, Math.PI * 2);
+        const s = rand(power * 0.25, power);
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s,
+          r: rand(2, 5),
+          life: rand(0.35, 0.9),
+          maxLife: rand(0.35, 0.9),
+          color
+        });
+      }
+    }
+
+    function draw() {
+      ctx.save();
+      ctx.clearRect(0, 0, W, H);
+
+      if (screenShake > 0) {
+        ctx.translate(rand(-screenShake, screenShake), rand(-screenShake, screenShake));
+      }
+
+      drawArena();
+      drawDrops();
+      drawBullets();
+      drawEnemies();
+      drawPlayer();
+      drawParticles();
+      drawFloatingTexts();
+      drawPause();
+
+      ctx.restore();
+    }
+
+    function drawArena() {
+      const gradient = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.75);
+      gradient.addColorStop(0, "#0f172a");
+      gradient.addColorStop(0.6, "#020617");
+      gradient.addColorStop(1, "#000");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = "rgba(34, 197, 94, 0.08)";
+      ctx.lineWidth = 1;
+      const grid = 46;
+      for (let x = 0; x < W; x += grid) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+      for (let y = 0; y < H; y += grid) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = "rgba(134, 239, 172, 0.28)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(8, 52, W - 16, H - 60);
+    }
+
+    function drawPlayer() {
+      const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+
+      ctx.save();
+      ctx.translate(player.x, player.y);
+
+      if (player.invincible > 0 && Math.floor(player.invincible * 22) % 2 === 0) {
+        ctx.globalAlpha = 0.45;
+      }
+
+      ctx.shadowBlur = 16;
+      ctx.shadowColor = "#22c55e";
+      ctx.fillStyle = "#22c55e";
+      ctx.beginPath();
+      ctx.arc(0, 0, player.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#bbf7d0";
+      ctx.beginPath();
+      ctx.arc(5, -5, player.r * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(angle);
+      ctx.fillStyle = weapons[player.weaponKey].color;
+      ctx.shadowColor = weapons[player.weaponKey].color;
+      ctx.fillRect(8, -5, 30, 10);
+      ctx.fillRect(31, -3, 14, 6);
+
+      ctx.restore();
+
+      drawHealthBar(player.x - 24, player.y + player.r + 10, 48, 6, player.hp, player.maxHp, "#22c55e");
+    }
+
+    function drawEnemies() {
+      enemies.forEach(e => {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = e.color;
+        ctx.fillStyle = e.color;
+
+        if (e.type === "tank") {
+          ctx.beginPath();
+          ctx.rect(-e.r, -e.r, e.r * 2, e.r * 2);
+          ctx.fill();
+        } else if (e.type === "runner") {
+          ctx.beginPath();
+          ctx.moveTo(0, -e.r);
+          ctx.lineTo(e.r, e.r);
+          ctx.lineTo(-e.r, e.r);
+          ctx.closePath();
+          ctx.fill();
+        } else if (e.type === "shooter") {
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const a = (Math.PI * 2 / 6) * i;
+            ctx.lineTo(Math.cos(a) * e.r, Math.sin(a) * e.r);
+          }
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, e.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = "rgba(255,255,255,0.75)";
+        ctx.beginPath();
+        ctx.arc(-e.r * 0.35, -e.r * 0.2, e.r * 0.16, 0, Math.PI * 2);
+        ctx.arc(e.r * 0.35, -e.r * 0.2, e.r * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+
+        drawHealthBar(e.x - e.r, e.y - e.r - 10, e.r * 2, 5, e.hp, e.maxHp, e.color);
+      });
+    }
+
+    function drawHealthBar(x, y, w, h, hp, maxHp, color) {
+      ctx.save();
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w * clamp(hp / maxHp, 0, 1), h);
+      ctx.strokeStyle = "rgba(255,255,255,0.25)";
+      ctx.strokeRect(x, y, w, h);
+      ctx.restore();
+    }
+
+    function drawBullets() {
+      bullets.forEach(b => {
+        ctx.save();
+        ctx.shadowBlur = 14;
+        ctx.shadowColor = b.color;
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function drawDrops() {
+      drops.forEach(d => {
+        const pulse = 1 + Math.sin(d.pulse) * 0.12;
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.scale(pulse, pulse);
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = d.color;
+        ctx.fillStyle = d.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, d.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#020617";
+        ctx.font = "bold 12px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        if (d.type === "heart") ctx.fillText("♥", 0, 1);
+        if (d.type === "maxhp") ctx.fillText("+", 0, 1);
+        if (d.type === "weapon") ctx.fillText("⚡", 0, 1);
+        ctx.restore();
+      });
+    }
+
+    function drawParticles() {
+      particles.forEach(p => {
+        const alpha = clamp(p.life / p.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * alpha, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    function drawFloatingTexts() {
+      floatingTexts.forEach(t => {
+        ctx.save();
+        ctx.globalAlpha = clamp(t.life, 0, 1);
+        ctx.font = `bold ${t.size}px Arial`;
+        ctx.fillStyle = t.color;
+        ctx.textAlign = "center";
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = t.color;
+        ctx.fillText(t.text, t.x, t.y);
+        ctx.restore();
+      });
+    }
+
+    function drawPause() {
+      if (gameState !== "paused") return;
+      ctx.save();
+      ctx.fillStyle = "rgba(2, 6, 23, 0.68)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#dcfce7";
+      ctx.font = "bold 46px Arial";
+      ctx.textAlign = "center";
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = "#22c55e";
+      ctx.fillText("PAUSA", W / 2, H / 2);
+      ctx.font = "18px Arial";
+      ctx.fillText("Presiona P para continuar", W / 2, H / 2 + 38);
+      ctx.restore();
+    }
+
+    function gameLoop(time) {
+      const dt = Math.min((time - lastTime) / 1000, 0.033);
+      lastTime = time;
+
+      if (gameState === "playing") update(dt);
+      draw();
+
+      if (gameState === "playing" || gameState === "paused") {
+        requestAnimationFrame(gameLoop);
+      }
+    }
+
+    document.addEventListener("keydown", e => {
+      keys[e.code] = true;
+
+      if (e.code === "KeyR" && gameState === "playing") reloadWeapon();
+
+      if (e.code === "KeyP") {
+        if (gameState === "playing") {
+          gameState = "paused";
+        } else if (gameState === "paused") {
+          gameState = "playing";
+          lastTime = performance.now();
+        }
+      }
+    });
+
+    document.addEventListener("keyup", e => {
+      keys[e.code] = false;
+    });
+
+    canvas.addEventListener("mousemove", e => {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = e.clientX - rect.left;
+      mouse.y = e.clientY - rect.top;
+    });
+
+    canvas.addEventListener("mousedown", e => {
+      if (e.button === 0) mouse.down = true;
+    });
+
+    window.addEventListener("mouseup", () => {
+      mouse.down = false;
+    });
+
+    canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+    startButton.addEventListener("click", startGame);
+    restartButton.addEventListener("click", startGame);
+
+    draw();
+  </script>
+</body>
+</html>
